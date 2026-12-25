@@ -1,4 +1,4 @@
-# Mare Nostrum
+# Monstra
 
 A two shore battle game for iPad. Play the computer or a friend on the same screen.
 
