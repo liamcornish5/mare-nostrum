@@ -24,11 +24,13 @@
 "use strict";
 // ---------- Layout (logical units) ----------
 // What you said you are playing on decides the board's shape. iPad: 1000 tall and as wide as the screen allows.
-// iPhone: 600 wide and as tall as the screen allows. Computer: a fixed board in the middle of the window.
+// iPhone: 600 wide and as tall as the screen allows. Computer: the board lies on its side and fills a wide window.
 let device = null; try { device = localStorage.getItem("monstra-device"); } catch (e) {}
 const ASPECT = Math.min(innerWidth, innerHeight) / Math.max(innerWidth, innerHeight);
 const W = device === "iphone" ? 600 : device === "computer" ? 700 : Math.max(600, Math.min(800, Math.round(1000 * ASPECT)));
-const H = device === "iphone" ? Math.max(1000, Math.min(1320, Math.round(600 / ASPECT))) : 1000;
+const ROT = device === "computer" && innerWidth > innerHeight;   // on a computer the sea is turned on its side: your shore on the left, theirs on the right
+const H = device === "iphone" ? Math.max(1000, Math.min(1320, Math.round(600 / ASPECT))) : ROT ? Math.max(1000, Math.min(1400, Math.round(700 / ASPECT))) : 1000;
+const SW = ROT ? H : W, SH = ROT ? W : H, MK = ROT ? SH / H : 1, MXO = ROT ? (SW - W * MK) / 2 : 0;   // the screen's own size, and how the upright menus are shrunk to sit in the middle of it
 const OX = (W - 600) / 2, OY = (H - 1000) / 2, WIDE = W / 600, TALL = H / 1000;   // menus are laid out for 600 by 1000 and centred; speeds stretch with the board
 function setDevice(d) { try { localStorage.setItem("monstra-device", d); } catch (e) {} if (typeof location !== "undefined" && location.reload) location.reload(); else { device = d; mode = "menu"; } }
 const BAR = 131, TOP = BAR, BOT = H - BAR, MID = H / 2;
@@ -36,9 +38,9 @@ const SHORE = 26;                      // sand strip inside the water area
 const cv = document.getElementById("c"), ctx = cv.getContext("2d");
 let scale = 1;
 function fit() {
-  const s = Math.min(innerWidth / W, innerHeight / H), dpr = Math.min(devicePixelRatio || 1, 2);
-  cv.style.width = W * s + "px"; cv.style.height = H * s + "px";
-  cv.width = Math.round(W * s * dpr); cv.height = Math.round(H * s * dpr); scale = s * dpr;
+  const s = Math.min(innerWidth / SW, innerHeight / SH), dpr = Math.min(devicePixelRatio || 1, 2);
+  cv.style.width = SW * s + "px"; cv.style.height = SH * s + "px";
+  cv.width = Math.round(SW * s * dpr); cv.height = Math.round(SH * s * dpr); scale = s * dpr;
 }
 addEventListener("resize", fit); fit();
 
@@ -299,7 +301,11 @@ function ai(p, dt, lvl) {                     // plays either shore; "depth" is 
 
 // ---------- Input ----------
 const drags = new Map();       // pointerId -> {side, idx, x, y}
-function pos(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H }; }
+function pos(e) { const r = cv.getBoundingClientRect(), sx = (e.clientX - r.left) / r.width * SW, sy = (e.clientY - r.top) / r.height * SH;
+  return !ROT ? { x: sx, y: sy } : mode === "play" ? { x: sy, y: H - sx } : { x: (sx - MXO) / MK, y: sy / MK }; }
+function playT() { ctx.setTransform(scale, 0, 0, scale, 0, 0); if (ROT) { ctx.translate(H, 0); ctx.rotate(Math.PI / 2); } }
+function menuT() { ctx.setTransform(scale, 0, 0, scale, 0, 0); if (ROT) { ctx.translate(MXO, 0); ctx.scale(MK, MK); } }
+function upright() { if (ROT) { ctx.translate(W / 2, MID); ctx.rotate(-Math.PI / 2); ctx.translate(-W / 2, -MID); } }   // words stay level on the turned board
 const CW = W / TYPES.length, CH = Math.min(CW - 8, 78);   // cards grow wider on a wide screen but keep their height
 function cardAt(x, y) {
   if (y > BOT) return { side: 0, idx: Math.floor(x / CW) };
@@ -311,7 +317,7 @@ cv.addEventListener("pointerdown", e => {
   e.preventDefault(); audioOn(); const { x, y } = pos(e);
   if (mode !== "play") { for (const b of btns) if (x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h) { sfx("click"); return b.fn(); } return; }
   if (Math.abs(x - (W - 34)) < 28 && Math.abs(y - MID) < 28) { paused = !paused; return; }
-  if (paused) { if (y > MID + 60 && y < MID + 130) { mode = "menu"; } else if (y > MID + 150 && y < MID + 220) setMute(!muted); else paused = false; sfx("click"); return; }
+  if (paused) { const dy = ROT ? x - W / 2 : y - MID; if (dy > 60 && dy < 130) { mode = "menu"; } else if (dy > 150 && dy < 220) setMute(!muted); else paused = false; sfx("click"); return; }
   const c = cardAt(x, y);
   if (c) { if (c.side === 1 && !twoP) return; P[c.side].sel = c.idx; sfx("click"); drags.set(e.pointerId, { side: c.side, idx: c.idx, x, y }); return; }
   const side = y > MID ? 0 : 1; if (side === 1 && !twoP) return;
@@ -548,7 +554,7 @@ function drawBar(side) {
     else if (sel) { ctx.strokeStyle = TEAM[side].main; ctx.lineWidth = 4; ctx.stroke(); }
     ctx.save(); ctx.translate(x + (CW - 8) / 2, 18 + CH / 2); ctx.globalAlpha = ok ? 1 : .45; drawUnit(T.id, 0, 1, 0, null, side); ctx.restore();
     ctx.fillStyle = ok ? "#fff" : "#7f98a6"; ctx.font = fnt("bold", 15); ctx.textAlign = "center";
-    ctx.fillText(T.name, x + (CW - 8) / 2, BAR - 13);
+    if (!ROT) ctx.fillText(T.name, x + (CW - 8) / 2, BAR - 13);
   });
   ctx.restore();
   // a health bar down each player's right hand edge
@@ -611,11 +617,11 @@ function drawPlay() {
     if (inHalf(d.side, d.y)) { ctx.fillStyle = good ? "rgba(255,255,255,.22)" : "rgba(232,56,79,.3)"; rr(b.x - BW / 2 + 3, b.y - BH / 2 + 3, BW - 6, BH - 6, 10); ctx.fill(); }
     ctx.save(); ctx.translate(inHalf(d.side, d.y) ? b.x : d.x, inHalf(d.side, d.y) ? b.y : d.y); ctx.globalAlpha = good ? .8 : .3; drawUnit(TYPES[d.idx].id, d.side, 1.2, 0); ctx.restore(); }
   drawBar(0); drawBar(1);
-  if (t > SURGE_AT) { ctx.save(); ctx.globalAlpha = .55 + .25 * Math.sin(t * 4); text(t > FRENZY_AT ? "FRENZY x3" : "SURGE x2", W / 2 - 30, MID + 6, 15, "#fff27a"); ctx.restore(); }
+  if (t > SURGE_AT) { ctx.save(); upright(); ctx.globalAlpha = .55 + .25 * Math.sin(t * 4); text(t > FRENZY_AT ? "FRENZY x3" : "SURGE x2", W / 2 - 30, MID + 6, 15, "#fff27a"); ctx.restore(); }
   ctx.fillStyle = "rgba(6,32,45,.55)"; circle(W - 34, MID, 22); ctx.fill(); ctx.fillStyle = "#fff"; ctx.fillRect(W - 42, MID - 9, 6, 18); ctx.fillRect(W - 32, MID - 9, 6, 18);
-  if (paused) { ctx.fillStyle = "rgba(6,32,45,.75)"; ctx.fillRect(0, 0, W, H); text("Paused", W / 2, MID - 20, 48); text("Tap to keep playing", W / 2, MID + 24, 22, "#bfe6f2", "normal");
+  if (paused) { ctx.save(); upright(); ctx.fillStyle = "rgba(6,32,45,.75)"; ctx.fillRect(-2000, -2000, 5000, 5000); text("Paused", W / 2, MID - 20, 48); text("Tap to keep playing", W / 2, MID + 24, 22, "#bfe6f2", "normal");
     ctx.fillStyle = "#33505f"; rr(W / 2 - 110, MID + 60, 220, 70, 16); ctx.fill(); text("Quit to menu", W / 2, MID + 103, look ? 19 : 24);
-    ctx.fillStyle = "#33505f"; rr(W / 2 - 110, MID + 150, 220, 70, 16); ctx.fill(); text(muted ? "Sound is off" : "Sound is on", W / 2, MID + 193, look ? 19 : 24); }
+    ctx.fillStyle = "#33505f"; rr(W / 2 - 110, MID + 150, 220, 70, 16); ctx.fill(); text(muted ? "Sound is off" : "Sound is on", W / 2, MID + 193, look ? 19 : 24); ctx.restore(); }
 }
 function drawMenu() {
   btns.length = 0; drawWater(); ctx.fillStyle = "rgba(6,32,45,.55)"; ctx.fillRect(0, 0, W, H);
@@ -632,7 +638,7 @@ function drawMenu() {
   ctx.globalAlpha = .5; text(look ? "Switch to the original look" : "Back to the crystal look", W / 2, 952, 14, "#bfe6f2", "normal"); ctx.globalAlpha = 1;
   btns.push({ x: W / 2 - 120, y: 880 + MY, w: 240, h: 40, fn: () => { mode = "device"; } });
   ctx.globalAlpha = .5; text("Playing on " + (({ ipad: "iPad", iphone: "iPhone", computer: "a computer" })[device] || "this screen") + ". Change", W / 2, 905, 14, "#bfe6f2", "normal"); ctx.globalAlpha = 1;
-  if (wins[0] + wins[1]) text("Bottom shore wins " + wins[0] + "   Top shore wins " + wins[1], W / 2, 850, 18, "#bfe6f2", "normal");
+  if (wins[0] + wins[1]) text((ROT ? "Left" : "Bottom") + " shore wins " + wins[0] + "   " + (ROT ? "Right" : "Top") + " shore wins " + wins[1], W / 2, 850, 18, "#bfe6f2", "normal");
   ctx.restore(); MY = 0;
 }
 function drawDevice() {                         // asked once, on the first visit, then remembered
@@ -667,8 +673,8 @@ function drawHelp() {
   ctx.restore(); MY = 0;
 }
 function drawOver() {
-  btns.length = 0; drawPlay(); ctx.fillStyle = "rgba(6,32,45,.78)"; ctx.fillRect(0, 0, W, H);
-  const msg = twoP ? (winner === 0 ? "Bottom shore wins" : "Top shore wins") : (winner === 0 ? "Victoria" : "The sea is theirs");
+  btns.length = 0; playT(); drawPlay(); menuT(); ctx.fillStyle = "rgba(6,32,45,.78)"; ctx.fillRect(-3000, 0, 7000, H);
+  const msg = twoP ? (winner === 0 ? (ROT ? "Left" : "Bottom") + " shore wins" : (ROT ? "Right" : "Top") + " shore wins") : (winner === 0 ? "Victoria" : "The sea is theirs");
   text(msg, W / 2, MID - 60, 50, TEAM[winner].light);
   button("Play again", 150, MID, 300, 76, () => newGame(twoP, level), TEAM[winner].main);
   button("Menu", 200, MID + 100, 200, 66, () => { mode = "menu"; }, "#33505f");
@@ -679,7 +685,7 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   if (mode === "play" && !paused) step(dt); else t += dt * (mode === "play" ? 0 : 1);
-  ctx.setTransform(scale, 0, 0, scale, 0, 0); ctx.clearRect(0, 0, W, H);
+  ctx.setTransform(scale, 0, 0, scale, 0, 0); ctx.clearRect(0, 0, SW, SH); if (mode === "play") playT(); else menuT();
   if (mode === "device") drawDevice(); else if (mode === "menu") drawMenu(); else if (mode === "help") drawHelp(); else if (mode === "over") drawOver(); else drawPlay();
   requestAnimationFrame(frame);
 }
