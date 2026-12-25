@@ -44,13 +44,13 @@ addEventListener("resize", fit); fit();
 
 // ---------- Units ----------
 // side 0 = bottom shore (moves up), side 1 = top shore (moves down)
-const TYPES = [
+const TYPES = [                 // in ruler order: the meter reaches them left to right
   { id: "skiff",   name: "Mercury", cost: 2,  hp: 3,  r: 15, dmg: 1.2, speed: 40, scores: true },
-  { id: "crab",    name: "Orcus", cost: 3,  hp: 9,  r: 18, dmg: 6,   speed: 72 },
-  { id: "buoy",    name: "Vulcan", cost: 4,  hp: 5,  r: 16, dmg: 0 },
   { id: "rock",    name: "Terminus", cost: 2,  hp: 16, r: 20, dmg: 0 },
-  { id: "wrecker", name: "Mars", cost: 5,  hp: 10, r: 22, dmg: 5,   speed: 64, scores: true },
+  { id: "crab",    name: "Orcus", cost: 3,  hp: 9,  r: 18, dmg: 6,   speed: 72 },
   { id: "clam",    name: "Flora", cost: 3,  hp: 4,  r: 16, dmg: 0 },
+  { id: "buoy",    name: "Vulcan", cost: 4,  hp: 5,  r: 16, dmg: 0 },
+  { id: "wrecker", name: "Mars", cost: 5,  hp: 10, r: 22, dmg: 5,   speed: 64, scores: true },
   { id: "gull",    name: "Aquila", cost: 8, hp: 6,  r: 18, dmg: 0,   speed: 26, scores: true, flies: true },
 ];
 const TYPE = Object.fromEntries(TYPES.map(t => [t.id, t]));
@@ -66,7 +66,7 @@ const XP = [{ hi: "#ffffff", mid: "#c6d7ea", lo: "#6c86a8", rim: "rgba(255,255,2
 const XFONT = '"Cochin", "Baskerville", "Palatino", "Times New Roman", serif';   // carved capitals, the way a Roman stone reads
 const ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
 function fnt(w, size) { return look ? "normal " + size + "px " + XFONT : w + " " + size + "px -apple-system, system-ui, sans-serif"; }
-const MAXE = 10, LIVES = 5, PACE = .4, RAMP = 1, FILL = 1 / 2.8, SURGE_AT = 330 * PACE, FRENZY_AT = 420 * PACE;   // one point every 2.8 s, double after five minutes
+const MAXE = 8, LIVES = 5, PACE = .4, RAMP = 1, FILL = 1 / 2.8, SURGE_AT = 330 * PACE, FRENZY_AT = 420 * PACE;   // one point every 2.8 s, double after five minutes
 
 // ---------- Sound: soft glass tones made on the spot, no files ----------
 let AC = null, muted = false, lastSfx = {};
@@ -162,10 +162,13 @@ function spawn(id, side, x, y) {
   return u;
 }
 function puff(x, y, col, n) { for (let i = 0; i < n; i++) puffs.push({ x, y, vx: (Math.random() - .5) * 90, vy: (Math.random() - .5) * 90, life: .5, col }); }
+function openBox(b) { return !units.some(u => { if (u.T.flies) return false; const q = box(u.x, u.y); return q.c === b.c && q.r === b.r; }); }
+function ruler(e) { const K = [[0, 0], [2, 2], [3, 4], [4, 5], [5, 6], [8, 7]];   // meter points to how many cards it has reached
+  for (let i = 1; i < K.length; i++) if (e <= K[i][0]) return (K[i - 1][1] + (K[i][1] - K[i - 1][1]) * (e - K[i - 1][0]) / (K[i][0] - K[i - 1][0])) / 7; return 1; }
 function tryPlace(side, idx, x, y) {
   const p = P[side], T = TYPES[idx];
   if (!T || p.energy < T.cost || !inHalf(side, y)) return false;
-  const b = box(x, y); if (holds({ T, id: T.id }) && boxFull(b)) return false;      // one holder per box
+  const b = box(x, y); if (!openBox(b)) return false;      // only an open square takes a new piece
   p.energy -= T.cost; spawn(T.id, side, b.x, b.y); return true;
 }
 const SHOT = 11;                // how far a shot reaches: bigger orbs land more often
@@ -265,7 +268,7 @@ function ai(p, dt, lvl) {                     // plays either shore; "depth" is 
   p.think -= dt; if (p.think > 0) return; p.think = [2.2, 1.1, .7][lvl] * (.7 + Math.random() * .6);
   const dDef = SHORE + 60, count = id => mine.filter(u => u.id === id).length;
   const threats = foes.filter(u => u.T.scores && dep(u.y) < D + 120).sort((a, b) => dep(a.y) - dep(b.y));
-  const can = id => p.energy >= TYPE[id].cost, put = (id, x, d) => tryPlace(s, TYPES.findIndex(t => t.id === id), x, toY(d));
+  const can = id => p.energy >= TYPE[id].cost, put = (id, x, d) => { const i = TYPES.findIndex(t => t.id === id); for (const [ox, od] of [[0, 0], [BW, 0], [-BW, 0], [0, BH], [0, -BH], [BW, BH], [-BW, BH]]) if (tryPlace(s, i, Math.max(10, Math.min(W - 10, x + ox)), toY(Math.max(SHORE + 30, d + od)))) return true; return false; };
   if (threats.length) {
     const th = threats[0], td = dep(th.y), gd = Math.max(dDef, Math.min(D - 30, td - 90));
     if (th.id === "gull") { if (can("buoy") && !mine.some(u => u.id === "buoy" && Math.abs(u.x - th.x) < 46)) return put("buoy", th.x, dDef + 20); }
@@ -304,7 +307,7 @@ cv.addEventListener("pointerdown", e => {
   if (c) { if (c.side === 1 && !twoP) return; P[c.side].sel = c.idx; sfx("click"); drags.set(e.pointerId, { side: c.side, idx: c.idx, x, y }); return; }
   const side = y > MID ? 0 : 1; if (side === 1 && !twoP) return;
   if (grab(side, x, y)) return;
-  if (P[side].sel >= 0 && !tryPlace(side, P[side].sel, x, y)) sfx("deny");
+  if (P[side].sel >= 0) { if (tryPlace(side, P[side].sel, x, y)) P[side].sel = -1; else sfx("deny"); }
 });
 cv.addEventListener("pointermove", e => { const d = drags.get(e.pointerId); if (d) { const q = pos(e); d.x = q.x; d.y = q.y; } });
 function up(e) { const d = drags.get(e.pointerId); if (!d) return; drags.delete(e.pointerId); if (mode === "play" && !paused && !cardAt(d.x, d.y)) tryPlace(d.side, d.idx, d.x, d.y); }
@@ -482,8 +485,6 @@ function drawUnitX(id, side, s, time, u, ps) {
 function drawWaterX() {
   const g = ctx.createLinearGradient(0, TOP, 0, BOT); g.addColorStop(0, "#0b1628"); g.addColorStop(.5, "#1c3758"); g.addColorStop(1, "#0b1628");
   ctx.fillStyle = g; ctx.fillRect(0, TOP, W, BOT - TOP);
-  ctx.fillStyle = "rgba(255,255,255,.03)";      // a faint chessboard under the glass
-  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if ((r + c) % 2) ctx.fillRect(c * BW, GY0 + r * BH, BW, BH);
   for (let r = 0; r < Math.ceil((BOT - TOP) / 58) - 1; r++) {                // glass swells: angular crests that catch the light and fade below
     const y0 = GY0 + 20 + r * 58, ys = []; for (let i = 0; i <= 12; i++) ys.push(y0 + Math.sin(i * 1.9 + r * 2.3 + t * .7 * (r % 2 ? 1 : -1)) * 8);
     ctx.beginPath(); ctx.moveTo(0, ys[0]); for (let i = 1; i <= 12; i++) ctx.lineTo(i * W / 12, ys[i]); ctx.lineTo(W, y0 + 40); ctx.lineTo(0, y0 + 40); ctx.closePath();
@@ -523,17 +524,14 @@ function drawWater() {
     for (let x = 0; x <= W; x += 30) ctx.quadraticCurveTo(x + 15, edge + k * (7 + Math.sin(t * 2 + x) * 3), x + 30, edge);
     ctx.lineTo(W, edge - k * 2); ctx.lineTo(0, edge - k * 2); ctx.fill();
   }
-  ctx.strokeStyle = "rgba(255,255,255,.13)"; ctx.lineWidth = 1.5; ctx.beginPath();
-  for (let c = 1; c < COLS; c++) { ctx.moveTo(c * BW, GY0); ctx.lineTo(c * BW, BOT - SHORE); }
-  for (let r = 1; r < ROWS; r++) { ctx.moveTo(0, GY0 + r * BH); ctx.lineTo(W, GY0 + r * BH); } ctx.stroke();
   ctx.setLineDash([14, 12]); ctx.strokeStyle = "rgba(255,255,255,.35)"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, MID); ctx.lineTo(W - 70, MID); ctx.stroke(); ctx.setLineDash([]);
 }
 function drawBar(side) {
   const p = P[side]; ctx.save(); if (side === 1) { ctx.translate(W, TOP); ctx.rotate(Math.PI); } else ctx.translate(0, BOT);
   ctx.fillStyle = look ? "#05070d" : "#0b2a3a"; ctx.fillRect(0, 0, W, BAR);
   ctx.fillStyle = "#06202d"; ctx.fillRect(0, 0, W, 12);                                   // tide meter
-  ctx.fillStyle = TEAM[side].main; ctx.fillRect(0, 0, W * p.energy / MAXE, 12);
-  ctx.fillStyle = "rgba(255,255,255,.35)"; for (let i = 1; i < MAXE; i++) ctx.fillRect(W * i / MAXE - 1, 0, 2, 12);
+  ctx.fillStyle = TEAM[side].main; ctx.fillRect(0, 0, W * ruler(p.energy), 12);
+  ctx.fillStyle = "rgba(255,255,255,.4)"; for (let i = 1; i < TYPES.length; i++) ctx.fillRect(CW * i - 1, 0, 2, i % 2 ? 7 : 12);   // ruler marks, one per piece
   TYPES.forEach((T, i) => {
     const x = i * CW + 4, ok = p.energy >= T.cost, sel = p.sel === i && (side === 0 || twoP);
     ctx.fillStyle = look ? (sel ? "rgba(200,225,255,.26)" : ok ? "rgba(200,225,255,.11)" : "rgba(200,225,255,.035)") : sel ? "#fff6cf" : ok ? "#e8f4f8" : "#5b7584"; rr(x, 18, CW - 8, CH, look ? 4 : 13); ctx.fill();
@@ -542,14 +540,12 @@ function drawBar(side) {
     ctx.save(); ctx.translate(x + (CW - 8) / 2, 18 + CH / 2); ctx.globalAlpha = ok ? 1 : .45; drawUnit(T.id, 0, 1, 0, null, side); ctx.restore();
     ctx.fillStyle = ok ? "#fff" : "#7f98a6"; ctx.font = fnt("bold", 15); ctx.textAlign = "center";
     ctx.fillText(T.name, x + (CW - 8) / 2, BAR - 13);
-    if (look) { ctx.fillStyle = ok ? "#fff" : "#6f8298"; ctx.font = fnt("bold", 13); ctx.textAlign = "right"; ctx.fillText(ROMAN[T.cost], x + CW - 13, 33); ctx.textAlign = "center"; }
-    else { ctx.fillStyle = ok ? TEAM[side].dark : "#33505f"; circle(x + CW - 20, 30, 11); ctx.fill();
-      ctx.fillStyle = "#fff"; ctx.font = fnt("bold", 13); ctx.fillText(T.cost, x + CW - 20, 34.5); }
   });
   ctx.restore();
-  // hearts on this player's shore
-  const hy = side ? TOP + 13 : BOT - 13;
-  for (let i = 0; i < LIVES; i++) { ctx.fillStyle = i < p.lives ? (look ? TEAM[side].light : "#e8384f") : look ? "rgba(255,255,255,.13)" : "rgba(14,47,64,.25)"; heart(20 + i * 21, hy, 7.5); }
+  // a health bar down each player's right hand edge
+  const hx = side ? 9 : W - 17, y0 = side ? TOP + SHORE + 14 : MID + 66, hh = (side ? MID - 66 : BOT - SHORE - 14) - y0, seg = hh / LIVES;
+  for (let i = 0; i < LIVES; i++) { const on = side ? i < p.lives : LIVES - 1 - i < p.lives;
+    ctx.fillStyle = on ? (look ? TEAM[side].light : "#3ddc5a") : look ? "rgba(255,255,255,.1)" : "rgba(14,47,64,.3)"; rr(hx, y0 + i * seg + 2, 8, seg - 4, 3); ctx.fill(); }
 }
 function heart(x, y, s) { ctx.beginPath(); if (look) { ctx.moveTo(x, y - s * 1.15); ctx.lineTo(x + s * .8, y); ctx.lineTo(x, y + s * 1.15); ctx.lineTo(x - s * .8, y); ctx.fill(); return; } ctx.moveTo(x, y + s); ctx.bezierCurveTo(x - s * 1.6, y - s * .2, x - s * .6, y - s * 1.3, x, y - s * .4); ctx.bezierCurveTo(x + s * .6, y - s * 1.3, x + s * 1.6, y - s * .2, x, y + s); ctx.fill(); }
 function text(s, x, y, size, col, weight) { ctx.font = fnt(weight || "bold", size); ctx.textAlign = "center"; ctx.fillStyle = col || "#fff";
@@ -570,6 +566,12 @@ function drawPlay() {
     ctx.globalAlpha = p.wave * .8; ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.moveTo(0, y - 9);
     for (let x = 0; x <= W; x += 40) ctx.quadraticCurveTo(x + 20, y - 9 + (p.side ? 16 : -16), x + 40, y - 9);
     ctx.lineTo(W, y + 9); ctx.lineTo(0, y + 9); ctx.fill(); ctx.globalAlpha = 1; }
+  for (const p of P) { if (p.side === 1 && !twoP) continue;      // dashed squares mark where the chosen piece may go
+    let idx = p.sel; for (const d of drags.values()) if (d.side === p.side) idx = d.idx; if (idx < 0) continue;
+    ctx.setLineDash([9, 7]); ctx.lineWidth = 1.6; ctx.strokeStyle = p.energy >= TYPES[idx].cost ? "rgba(235,245,255,.6)" : "rgba(235,245,255,.2)";
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) { const b = { c, r, x: (c + .5) * BW, y: GY0 + (r + .5) * BH };
+      if (inHalf(p.side, b.y) && openBox(b)) { rr(b.x - BW / 2 + 7, b.y - BH / 2 + 7, BW - 14, BH - 14, 9); ctx.stroke(); } }
+    ctx.setLineDash([]); }
   const order = units.slice().sort((a, b) => (a.T.flies ? 1 : 0) - (b.T.flies ? 1 : 0));
   if (look) for (const u of order) if (!u.T.flies) glow(u.x + 5, u.y + 7, u.r * 1.2 + 15, "0,3,14", .62);   // seen from above, each stone just rests on its own shadow
   for (const u of order) {
@@ -583,7 +585,7 @@ function drawPlay() {
     ctx.fillStyle = "#fff"; circle(s.x, s.y, 8.5); ctx.fill(); ctx.fillStyle = TEAM[s.side].main; circle(s.x, s.y, 5.5); ctx.fill(); }
   for (const f of puffs) { ctx.globalAlpha = f.life * 2; ctx.fillStyle = f.col; if (look) { ctx.beginPath(); ctx.moveTo(f.x, f.y - 5); ctx.lineTo(f.x + 3, f.y); ctx.lineTo(f.x, f.y + 5); ctx.lineTo(f.x - 3, f.y); ctx.fill(); } else { circle(f.x, f.y, 4); ctx.fill(); } } ctx.globalAlpha = 1;
   for (const d of drags.values()) if (!cardAt(d.x, d.y)) { const ok = inHalf(d.side, d.y) && P[d.side].energy >= TYPES[d.idx].cost;
-    const b = box(d.x, d.y), good = ok && !(holds({ T: TYPES[d.idx], id: TYPES[d.idx].id }) && boxFull(b));
+    const b = box(d.x, d.y), good = ok && openBox(b);
     if (inHalf(d.side, d.y)) { ctx.fillStyle = good ? "rgba(255,255,255,.22)" : "rgba(232,56,79,.3)"; rr(b.x - BW / 2 + 3, b.y - BH / 2 + 3, BW - 6, BH - 6, 10); ctx.fill(); }
     ctx.save(); ctx.translate(inHalf(d.side, d.y) ? b.x : d.x, inHalf(d.side, d.y) ? b.y : d.y); ctx.globalAlpha = good ? .8 : .3; drawUnit(TYPES[d.idx].id, d.side, 1.2, 0); ctx.restore(); }
   drawBar(0); drawBar(1);
@@ -635,7 +637,7 @@ function drawHelp() {
   btns.length = 0; drawWater(); ctx.fillStyle = "rgba(6,32,45,.8)"; ctx.fillRect(0, 0, W, H);
   MY = OY; ctx.save(); ctx.translate(0, OY);
   text("How to play", W / 2, 80, 40);
-  const lines = ["Your meter fills one point every " + (2.8 / PACE).toFixed(1) + " seconds. Tap the lights to fill it faster.", "Tap a card, then tap a square on your half. Or drag the card onto a square.", "Take all " + LIVES + " lives. Each life lost sends a wave that clears that shore."];
+  const lines = ["Your ruler fills on its own. Tap the lights to fill it faster.", "When it reaches a piece, drag that piece onto an open square on your half.", "Empty the other side's health bar. Each loss sends a wave that clears that shore."];
   lines.forEach((l, i) => text(l, W / 2, 125 + i * 28, 16, "#bfe6f2", "normal"));
   HELP.forEach(([id, s], i) => { const y = 250 + i * 82; ctx.save(); ctx.translate(60 + OX, y); drawUnit(id, 0, 1.3, t); ctx.restore();
     ctx.font = fnt("normal", 17); ctx.textAlign = "left"; ctx.fillStyle = "#fff"; ctx.fillText(s, 105 + OX, y + 6, 480); });
