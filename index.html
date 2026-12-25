@@ -331,7 +331,7 @@ function drawUnit(id, side, s, time, u, ps) {   // drawn at origin, facing its d
   } else if (id === "crab") {                   // Orcus from above: jaws lead, an eye either side of the mouth, four legs paddle at his sides
     const ch = Math.abs(Math.sin(time * 7)), dir = (u && u.vx < 0 ? -1 : 1) * (flip ? -1 : 1), g = 3 + ch * 8;
     ctx.scale(dir, 1);                          // everything swaps ends when he bounces back
-    ctx.fillStyle = "#ff8fd0"; for (const [x, j, ph] of [[-9, -1, 0], [7, -1, 2], [-9, 1, 2], [7, 1, 0]]) { circle(x + Math.sin(time * 11 + ph) * 2.2, j * 14.5, 3.4); ctx.fill(); ctx.stroke(); }   // four legs: two above, two below
+    ctx.fillStyle = "#ff8fd0"; for (const [e, j, ph] of [[.26, -1, 0], [.72, -1, 2], [.26, 1, 2], [.72, 1, 0]]) { const k = 1.5 + Math.sin(time * 11 + ph) * 1.6; circle(-11 - 7 * e - .85 * k, j * (12.5 - 12.5 * e + .52 * k), 3.2); ctx.fill(); ctx.stroke(); }   // four legs on his back end: two upper, two lower
     ctx.fillStyle = "#a6e22e"; ctx.beginPath(); ctx.ellipse(0, 0, 19, 13.5, 0, 0, 7); ctx.fill(); ctx.stroke();
     ctx.save(); ctx.beginPath(); ctx.ellipse(0, 0, 18, 12.5, 0, 0, 7); ctx.clip();
     ctx.fillStyle = "#3a0d2e"; ctx.beginPath(); ctx.moveTo(2, 0); ctx.lineTo(22, -g); ctx.lineTo(22, g); ctx.closePath(); ctx.fill(); ctx.stroke();
@@ -432,7 +432,7 @@ function drawUnitX(id, side, s, time, u, ps) {
   } else if (id === "crab") {                   // Orcus from above: jaws lead, an eye either side of the mouth, four legs paddle at his sides
     const ch = Math.abs(Math.sin(time * 7)), dir = (u && u.vx < 0 ? -1 : 1) * (flip ? -1 : 1), g = 3 + ch * 8;
     ctx.scale(dir, 1); LX *= dir;               // everything swaps ends when he bounces back
-    for (const [x, j, ph] of [[-9, -1, 0], [7, -1, 2], [-9, 1, 2], [7, 1, 0]]) shard(x + Math.sin(time * 11 + ph) * 2.2, j * 16.5, 2.5, 4.8, C);   // four legs: two paddle above him, two below
+    for (const [e, j, ph] of [[.26, -1, 0], [.72, -1, 2], [.26, 1, 2], [.72, 1, 0]]) { const k = 3.4 + Math.sin(time * 11 + ph) * 1.6; ctx.save(); ctx.translate(-12 - 8 * e - .85 * k, j * (13 - 13 * e + .52 * k)); ctx.rotate(j * 1.02); shard(0, 0, 2.5, 4.8, C); ctx.restore(); }   // four legs on the slanted back edges: two on the upper edge, two on the lower
     const hex = [[-12, -13], [12, -13], [20, 0], [12, 13], [-12, 13], [-20, 0]];
     gem(hex, C, 0, 0);
     ctx.save(); ctx.beginPath(); hex.forEach((q, i) => ctx[i ? "lineTo" : "moveTo"](q[0], q[1])); ctx.closePath(); ctx.clip();
