@@ -23,7 +23,9 @@
 <script>
 "use strict";
 // ---------- Layout (logical units) ----------
-const W = 600, H = 1000, BAR = 131, TOP = BAR, BOT = H - BAR, MID = H / 2;
+// The board is 1000 tall and as wide as the screen's shape allows, so it fills an iPad edge to edge. 600 is the narrowest it goes.
+const W = Math.max(600, Math.min(800, Math.round(1000 * Math.min(innerWidth, innerHeight) / Math.max(innerWidth, innerHeight)))), OX = (W - 600) / 2, WIDE = W / 600;
+const H = 1000, BAR = 131, TOP = BAR, BOT = H - BAR, MID = H / 2;
 const SHORE = 26;                      // sand strip inside the water area
 const cv = document.getElementById("c"), ctx = cv.getContext("2d");
 let scale = 1;
@@ -146,8 +148,8 @@ function spawn(id, side, x, y) {
   const T = TYPE[id];
   const u = { id, side, x: Math.max(24, Math.min(W - 24, x)), y, hp: T.hp, max: T.hp, r: T.r, T, cd: 0.6, age: 0,
     vx: 0, vy: 0, bounce: 0, wob: Math.random() * 6 };
-  if (id === "crab") u.vx = (x < W / 2 ? 1 : -1) * T.speed;
-  if (id === "wrecker") { u.vx = (x < W / 2 ? 1 : -1) * T.speed * 0.72; u.vy = dirOf(side) * T.speed * 0.5; }
+  if (id === "crab") u.vx = (x < W / 2 ? 1 : -1) * T.speed * WIDE;
+  if (id === "wrecker") { u.vx = (x < W / 2 ? 1 : -1) * T.speed * 0.72 * WIDE; u.vy = dirOf(side) * T.speed * 0.5; }
   if (id === "clam") u.cd = 3.5;
   units.push(u); puff(u.x, u.y, "#ffffff", 6); sfx("place"); sfx("say_" + id);
   return u;
@@ -204,7 +206,7 @@ function step(dt) {
     if (u.id === "wrecker") { u.x += u.vx * dt; u.y += u.vy * rush * dt; if (u.x < 28 || u.x > W - 28) { u.vx = -u.vx; sfx("ting"); u.x = Math.max(28, Math.min(W - 28, u.x)); } }
     if (u.id === "gull") u.y += d * T.speed * rush * dt;
     if (u.id === "buoy" && u.cd <= 0) {
-      const tg = units.find(o => o.side !== u.side && inHalf(u.side, o.y) && Math.abs(o.x - u.x) < 60 && (o.y - u.y) * d > 0);   // Spitz only fires at what has crossed onto his side
+      const tg = units.find(o => o.side !== u.side && inHalf(u.side, o.y) && Math.abs(o.x - u.x) < BW * .7 && (o.y - u.y) * d > 0);   // Spitz only fires at what has crossed onto his side
       if (tg) { shots.push({ x: u.x, y: u.y + d * 30, vx: 0, vy: d * 330, side: u.side, dmg: 2, life: Math.max(.05, (Math.abs(u.y - MID) - 30) / 330) }); u.cd = 1.15; sfx("shot"); }
     }
     if (u.id === "gull" && u.cd <= 0) {
@@ -267,7 +269,7 @@ function ai(p, dt, lvl) {                     // plays either shore; "depth" is 
   if (count("clam") < (lvl ? 2 : 1) && can("clam")) return put("clam", 80 + Math.random() * (W - 160), dDef + Math.random() * 40);
   if (p.plan === null) p.plan = Math.random() < .25 + lvl * .1 ? "gull" : Math.random() < .45 ? "wrecker" : Math.random() < .3 ? "buoy" : "skiff";
   if (can(p.plan)) {
-    const lane = [75, 150, 225, 300, 375, 450, 525].map(x => ({ x, w: foes.filter(u => Math.abs(u.x - x) < 50 && !u.T.scores).length + Math.random() })).sort((a, b) => a.w - b.w)[0].x;
+    const lane = [0, 1, 2, 3, 4, 5, 6].map(c => (c + .5) * BW).map(x => ({ x, w: foes.filter(u => Math.abs(u.x - x) < BW * .58 && !u.T.scores).length + Math.random() })).sort((a, b) => a.w - b.w)[0].x;
     const id = p.plan; p.plan = null;
     if (id === "buoy") return put("buoy", lane, dDef + 50 + Math.random() * 60);
     return put(id, lane + (Math.random() - .5) * 30, D - 40 - Math.random() * 60);
@@ -278,7 +280,7 @@ function ai(p, dt, lvl) {                     // plays either shore; "depth" is 
 // ---------- Input ----------
 const drags = new Map();       // pointerId -> {side, idx, x, y}
 function pos(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H }; }
-const CW = W / TYPES.length;
+const CW = W / TYPES.length, CH = Math.min(CW - 8, 78);   // cards grow wider on a wide screen but keep their height
 function cardAt(x, y) {
   if (y > BOT) return { side: 0, idx: Math.floor(x / CW) };
   if (y < TOP) return { side: 1, idx: Math.floor((W - x) / CW) };
@@ -474,10 +476,10 @@ function drawWaterX() {
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if ((r + c) % 2) ctx.fillRect(c * BW, GY0 + r * BH, BW, BH);
   for (let r = 0; r < 12; r++) {                // glass swells: angular crests that catch the light and fade below
     const y0 = GY0 + 20 + r * 58, ys = []; for (let i = 0; i <= 12; i++) ys.push(y0 + Math.sin(i * 1.9 + r * 2.3 + t * .7 * (r % 2 ? 1 : -1)) * 8);
-    ctx.beginPath(); ctx.moveTo(0, ys[0]); for (let i = 1; i <= 12; i++) ctx.lineTo(i * 50, ys[i]); ctx.lineTo(W, y0 + 40); ctx.lineTo(0, y0 + 40); ctx.closePath();
+    ctx.beginPath(); ctx.moveTo(0, ys[0]); for (let i = 1; i <= 12; i++) ctx.lineTo(i * W / 12, ys[i]); ctx.lineTo(W, y0 + 40); ctx.lineTo(0, y0 + 40); ctx.closePath();
     const wg = ctx.createLinearGradient(0, y0 - 8, 0, y0 + 40); wg.addColorStop(0, "rgba(170,210,255,.17)"); wg.addColorStop(1, "rgba(170,210,255,0)"); ctx.fillStyle = wg; ctx.fill();
-    for (let i = 0; i < 12; i++) if (ys[i + 1] < ys[i]) { ctx.beginPath(); ctx.moveTo(i * 50, ys[i]); ctx.lineTo(i * 50 + 50, ys[i + 1]); ctx.lineTo(i * 50 + 50, ys[i + 1] + 22); ctx.closePath(); ctx.fillStyle = "rgba(220,240,255,.07)"; ctx.fill(); }
-    ctx.beginPath(); ctx.moveTo(0, ys[0]); for (let i = 1; i <= 12; i++) ctx.lineTo(i * 50, ys[i]); ctx.strokeStyle = "rgba(220,238,255,.3)"; ctx.lineWidth = 1; ctx.stroke();
+    for (let i = 0; i < 12; i++) if (ys[i + 1] < ys[i]) { ctx.beginPath(); ctx.moveTo(i * W / 12, ys[i]); ctx.lineTo((i + 1) * W / 12, ys[i + 1]); ctx.lineTo((i + 1) * W / 12, ys[i + 1] + 22); ctx.closePath(); ctx.fillStyle = "rgba(220,240,255,.07)"; ctx.fill(); }
+    ctx.beginPath(); ctx.moveTo(0, ys[0]); for (let i = 1; i <= 12; i++) ctx.lineTo(i * W / 12, ys[i]); ctx.strokeStyle = "rgba(220,238,255,.3)"; ctx.lineWidth = 1; ctx.stroke();
   }
   for (const s of [0, 1]) {                    // black sand, with a hard glass edge where the water meets it
     const y0 = s ? TOP : BOT - SHORE, k = s ? 1 : -1, edge = s ? TOP + SHORE : BOT - SHORE;
@@ -500,7 +502,7 @@ function drawWater() {
   const g = ctx.createLinearGradient(0, TOP, 0, BOT); g.addColorStop(0, "#1c8fb0"); g.addColorStop(.5, "#126f93"); g.addColorStop(1, "#1c8fb0");
   ctx.fillStyle = g; ctx.fillRect(0, TOP, W, BOT - TOP);
   ctx.strokeStyle = "rgba(255,255,255,.13)"; ctx.lineWidth = 3; ctx.lineCap = "round";
-  for (let r = 0; r < 13; r++) for (let c = 0; c < 5; c++) {
+  for (let r = 0; r < 13; r++) for (let c = 0; c < 7; c++) {
     const x = c * 130 + (r % 2) * 65 + Math.sin(t * .6 + r) * 14, y = TOP + 40 + r * 62;
     ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + 14, y - 7, x + 28, y); ctx.stroke();
   }
@@ -524,10 +526,10 @@ function drawBar(side) {
   ctx.fillStyle = "rgba(255,255,255,.35)"; for (let i = 1; i < MAXE; i++) ctx.fillRect(W * i / MAXE - 1, 0, 2, 12);
   TYPES.forEach((T, i) => {
     const x = i * CW + 4, ok = p.energy >= T.cost, sel = p.sel === i && (side === 0 || twoP);
-    ctx.fillStyle = look ? (sel ? "rgba(200,225,255,.26)" : ok ? "rgba(200,225,255,.11)" : "rgba(200,225,255,.035)") : sel ? "#fff6cf" : ok ? "#e8f4f8" : "#5b7584"; rr(x, 18, CW - 8, CW - 8, look ? 4 : 13); ctx.fill();
+    ctx.fillStyle = look ? (sel ? "rgba(200,225,255,.26)" : ok ? "rgba(200,225,255,.11)" : "rgba(200,225,255,.035)") : sel ? "#fff6cf" : ok ? "#e8f4f8" : "#5b7584"; rr(x, 18, CW - 8, CH, look ? 4 : 13); ctx.fill();
     if (look) { ctx.strokeStyle = sel ? "#ffffff" : ok ? "rgba(215,232,255,.5)" : "rgba(215,232,255,.14)"; ctx.lineWidth = sel ? 2 : 1; ctx.stroke(); }
     else if (sel) { ctx.strokeStyle = TEAM[side].main; ctx.lineWidth = 4; ctx.stroke(); }
-    ctx.save(); ctx.translate(x + (CW - 8) / 2, 18 + (CW - 8) / 2); ctx.globalAlpha = ok ? 1 : .45; drawUnit(T.id, 0, 1, 0, null, side); ctx.restore();
+    ctx.save(); ctx.translate(x + (CW - 8) / 2, 18 + CH / 2); ctx.globalAlpha = ok ? 1 : .45; drawUnit(T.id, 0, 1, 0, null, side); ctx.restore();
     ctx.fillStyle = ok ? "#fff" : "#7f98a6"; ctx.font = fnt("bold", 15); ctx.textAlign = "center";
     ctx.fillText(T.name, x + (CW - 8) / 2, BAR - 13);
     if (look) { ctx.fillStyle = ok ? "#fff" : "#6f8298"; ctx.font = fnt("bold", 13); ctx.textAlign = "right"; ctx.fillText(ROMAN[T.cost], x + CW - 13, 33); ctx.textAlign = "center"; }
@@ -543,7 +545,7 @@ function heart(x, y, s) { ctx.beginPath(); if (look) { ctx.moveTo(x, y - s * 1.1
 function text(s, x, y, size, col, weight) { ctx.font = fnt(weight || "bold", size); ctx.textAlign = "center"; ctx.fillStyle = col || "#fff";
   if (look && size >= 19) { s = String(s).toUpperCase(); try { ctx.letterSpacing = (size * .1) + "px"; } catch (e) {} }
   ctx.fillText(s, x, y, W - 30); if (look) { try { ctx.letterSpacing = "0px"; } catch (e) {} } }
-function button(label, x, y, w, h, fn, col) { btns.push({ x, y, w, h, fn });
+function button(label, x, y, w, h, fn, col) { x += OX; btns.push({ x, y, w, h, fn });
   if (look) { ctx.fillStyle = "rgba(190,215,255,.09)"; rr(x, y, w, h, 4); ctx.fill(); ctx.strokeStyle = "rgba(215,232,255,.6)"; ctx.lineWidth = 1.2; ctx.stroke(); text(label, x + w / 2, y + h / 2 + 7, 19); return; }
   ctx.fillStyle = col || "#ff7a4d"; rr(x, y, w, h, 16); ctx.fill(); text(label, x + w / 2, y + h / 2 + 8, 24); }
 
@@ -595,7 +597,7 @@ function drawMenu() {
   button("Two players", 150, 565, 300, 76, () => newGame(true, 1), "#4f7cff");
   button("How to play", 150, 676, 300, 56, () => { mode = "help"; }, "#33505f");
   button(muted ? "Sound is off" : "Sound is on", 150, 744, 300, 56, () => setMute(!muted), "#33505f");
-  btns.push({ x: 180, y: 925, w: 240, h: 44, fn: () => setLook(look ? 0 : 1) });   // a quiet side setting, not a main button
+  btns.push({ x: W / 2 - 120, y: 925, w: 240, h: 44, fn: () => setLook(look ? 0 : 1) });   // a quiet side setting, not a main button
   ctx.globalAlpha = .5; text(look ? "Switch to the original look" : "Back to the crystal look", W / 2, 952, 14, "#bfe6f2", "normal"); ctx.globalAlpha = 1;
   if (wins[0] + wins[1]) text("Bottom shore wins " + wins[0] + "   Top shore wins " + wins[1], W / 2, 850, 18, "#bfe6f2", "normal");
 }
@@ -613,8 +615,8 @@ function drawHelp() {
   text("How to play", W / 2, 80, 40);
   const lines = ["Your meter fills one point every " + (2.8 / PACE).toFixed(1) + " seconds. Tap the lights to fill it faster.", "Tap a card, then tap a square on your half. Or drag the card onto a square.", "Take all " + LIVES + " lives. Each life lost sends a wave that clears that shore."];
   lines.forEach((l, i) => text(l, W / 2, 125 + i * 28, 16, "#bfe6f2", "normal"));
-  HELP.forEach(([id, s], i) => { const y = 250 + i * 82; ctx.save(); ctx.translate(60, y); drawUnit(id, 0, 1.3, t); ctx.restore();
-    ctx.font = fnt("normal", 17); ctx.textAlign = "left"; ctx.fillStyle = "#fff"; ctx.fillText(s, 105, y + 6, W - 120); });
+  HELP.forEach(([id, s], i) => { const y = 250 + i * 82; ctx.save(); ctx.translate(60 + OX, y); drawUnit(id, 0, 1.3, t); ctx.restore();
+    ctx.font = fnt("normal", 17); ctx.textAlign = "left"; ctx.fillStyle = "#fff"; ctx.fillText(s, 105 + OX, y + 6, 480); });
   button("Back", 200, 860, 200, 66, () => { mode = "menu"; }, "#33505f");
 }
 function drawOver() {
