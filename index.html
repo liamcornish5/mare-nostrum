@@ -131,6 +131,7 @@ let MY = 0;                    // how far down the centred menu screens are draw
 let twoP = false, level = 1, paused = false, winner = 0, t = 0;
 let stage = 0;                 // 0 normal, 1 surge, 2 frenzy
 let units = [], shots = [], pearls = [], puffs = [];
+let isles = [];                 // one island on each half, somewhere new every game: a natural barrier
 let P = [];                   // players
 let wins = [0, 0];
 try { wins = JSON.parse(localStorage.getItem("tideline-wins")) || [0, 0]; } catch (e) {}
@@ -139,8 +140,10 @@ function newGame(two, lvl) {
   twoP = two; level = lvl; paused = false; t = 0;
   units = []; shots = []; pearls = []; puffs = []; stage = 0;
   P = [0, 1].map(s => ({ side: s, energy: 5, lives: LIVES, wave: 0, sel: -1, pearlT: 3 + s, think: 2, plan: null }));
+  isles = [0, 1].map(s => { const c = Math.floor(Math.random() * COLS), r = (s ? 1 : ROWS / 2 + 1) + Math.floor(Math.random() * 2); return { c, r, x: (c + .5) * BW, y: GY0 + (r + .5) * BH, seed: Math.random() * 9 }; });
   mode = "play";
 }
+function isleAt(x, y, pad) { for (const i of isles) if (Math.abs(x - i.x) < BW * .4 + pad && Math.abs(y - i.y) < BH * .4 + pad) return i; return null; }
 const dirOf = s => s === 0 ? -1 : 1;
 const inHalf = (s, y) => s === 0 ? (y > MID && y < BOT - SHORE) : (y < MID && y > TOP + SHORE);
 // The water is a grid of boxes: 7 across (one per card) and 4 deep on each side, every box square.
@@ -163,7 +166,7 @@ function spawn(id, side, x, y) {
 }
 function puff(x, y, col, n) { for (let i = 0; i < n; i++) puffs.push({ x, y, vx: (Math.random() - .5) * 90, vy: (Math.random() - .5) * 90, life: .5, col }); }
 const BLOW = { skiff: .7, wrecker: 1.3, gull: 2 };   // how much of the five part health bar each attacker takes at full strength; a wounded one takes as little as half
-function openBox(b) { return !units.some(u => { if (u.T.flies) return false; const q = box(u.x, u.y); return q.c === b.c && q.r === b.r; }); }
+function openBox(b) { return !isles.some(i => i.c === b.c && i.r === b.r) && !units.some(u => { if (u.T.flies) return false; const q = box(u.x, u.y); return q.c === b.c && q.r === b.r; }); }
 function ruler(e) { const K = [[0, 0], [2, 2], [3, 4], [4, 5], [5, 6], [8, 7]];   // meter points to how many cards it has reached
   for (let i = 1; i < K.length; i++) if (e <= K[i][0]) return (K[i - 1][1] + (K[i][1] - K[i - 1][1]) * (e - K[i - 1][0]) / (K[i][0] - K[i - 1][0])) / 7; return 1; }
 function tryPlace(side, idx, x, y) {
@@ -210,12 +213,16 @@ function step(dt) {
       }
     }
     const rush = t > FRENZY_AT ? 1.5 + (t - FRENZY_AT) / (60 * PACE) * RAMP : 1;   // in the frenzy the attackers speed up, and keep speeding up, so no round drags
-    if (u.id === "skiff" && !blocked) u.y += d * T.speed * TALL * rush * dt;
+    const isle = (u.id === "skiff" || u.id === "wrecker") ? isleAt(u.x, u.y, u.r * .7) : null;
+    if (isle) { let k = u.id === "wrecker" ? Math.sign(u.vx) : (u.slip || (u.x >= isle.x ? 1 : -1)); if (isle.x + k * (BW * .4 + u.r + 6) > W - 8 || isle.x + k * (BW * .4 + u.r + 6) < 8) k = -k;   // no room that way: go round the other side
+      u.slip = k; if (u.id === "wrecker") u.vx = k * Math.abs(u.vx); u.x += k * (u.id === "wrecker" ? Math.abs(u.vx) : 70 * WIDE) * dt; }
+    if (u.id === "skiff" && !blocked && !isle) u.y += d * T.speed * TALL * rush * dt;
     if (u.id === "crab") {                      // Gulp patrols only the open boxes in his row: he turns at any taken box
+      for (const i of isles) if (Math.abs(i.y - u.y) < BH * .6 && (i.x - u.x) * u.vx > 0 && Math.abs(i.x - u.x) < BW * .92) { u.vx = -u.vx; sfx("turn"); break; }
       for (const o of units) if (o !== u && o.hp > 0 && (o.id === "rock" || (o.side === u.side && holds(o))) && Math.abs(o.y - u.y) < BH * .6 && (o.x - u.x) * u.vx > 0 && Math.abs(o.x - u.x) < BW * .92) { u.vx = -u.vx; sfx("turn"); break; }
     }
     if (u.id === "crab") { u.x += u.vx * dt; if (u.x < BW / 2 || u.x > W - BW / 2) { u.vx = -u.vx; sfx("turn"); u.x = Math.max(BW / 2, Math.min(W - BW / 2, u.x)); } u.hp -= 0.22 * dt; }
-    if (u.id === "wrecker") { u.x += u.vx * dt; u.y += u.vy * rush * dt; if (u.x < 28 || u.x > W - 28) { u.vx = -u.vx; sfx("ting"); u.x = Math.max(28, Math.min(W - 28, u.x)); } }
+    if (u.id === "wrecker" && !isle) { u.x += u.vx * dt; u.y += u.vy * rush * dt; if (u.x < 28 || u.x > W - 28) { u.vx = -u.vx; sfx("ting"); u.x = Math.max(28, Math.min(W - 28, u.x)); } }
     if (u.id === "gull") u.y += d * T.speed * TALL * rush * dt;
     if (u.id === "buoy" && u.cd <= 0) {
       const tg = units.find(o => o.side !== u.side && inHalf(u.side, o.y) && Math.abs(o.x - u.x) < BW * .7 && (o.y - u.y) * d > 0);   // Spitz only fires at what has crossed onto his side
@@ -238,6 +245,7 @@ function step(dt) {
   }
   for (const s of shots) {
     s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt;
+    if (isleAt(s.x, s.y, 0)) { s.life = 0; puff(s.x, s.y, "#fff", 3); continue; }   // the island stops shots
     for (const o of units) { if (o.side === s.side || o.hp <= 0) continue;
       if ((o.x - s.x) ** 2 + (o.y - s.y) ** 2 < (o.r + SHOT) ** 2) { hurt(o, o.id === "rock" ? s.dmg / 2 : s.dmg); s.life = 0; sfx("hit"); puff(s.x, s.y, "#fff", 3); break; } }
   }
@@ -558,8 +566,19 @@ function button(label, x, y, w, h, fn, col) { x += OX; btns.push({ x, y: y + MY,
   if (look) { ctx.fillStyle = "rgba(190,215,255,.09)"; rr(x, y, w, h, 4); ctx.fill(); ctx.strokeStyle = "rgba(215,232,255,.6)"; ctx.lineWidth = 1.2; ctx.stroke(); text(label, x + w / 2, y + h / 2 + 7, 19); return; }
   ctx.fillStyle = col || "#ff7a4d"; rr(x, y, w, h, 16); ctx.fill(); text(label, x + w / 2, y + h / 2 + 8, 24); }
 
+function drawIsles() {
+  for (const i of isles) { const hw = BW * .4, hh = BH * .4, n = 9, pts = [];
+    for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2 - Math.PI / 2, j = .8 + .2 * Math.sin(i.seed * 7 + k * 2.4); pts.push([i.x + Math.cos(a) * hw * j, i.y + Math.sin(a) * hh * j]); }
+    if (look) { glow(i.x + 5, i.y + 7, hw + 22, "0,3,14", .7);
+      ctx.strokeStyle = "rgba(200,225,255," + (.22 + .1 * Math.sin(t * 1.5 + i.seed)).toFixed(2) + ")"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.ellipse(i.x, i.y, hw + 7 + Math.sin(t * 1.5 + i.seed) * 2, hh + 6 + Math.sin(t * 1.5 + i.seed) * 2, 0, 0, 7); ctx.stroke();
+      LX = -.6; LY = -.8; gem(pts, ISLE, i.x, i.y); gem(pts.map(q => [i.x + (q[0] - i.x) * .42 - 3, i.y + (q[1] - i.y) * .42 - 3]), ISLE, i.x - 3, i.y - 3); }
+    else { ctx.fillStyle = "rgba(255,255,255,.55)"; ctx.beginPath(); ctx.ellipse(i.x, i.y, hw + 6 + Math.sin(t * 2 + i.seed) * 2, hh + 5 + Math.sin(t * 2 + i.seed) * 2, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = "#f3dfa9"; ctx.strokeStyle = "#1b1036"; ctx.lineWidth = 2.5; soft(pts, 9); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#58c26a"; soft(pts.map(q => [i.x + (q[0] - i.x) * .5, i.y + (q[1] - i.y) * .5]), 6); ctx.fill(); ctx.stroke(); } }
+}
+const ISLE = { hi: "#56627a", mid: "#1c2333", lo: "#04060c", rim: "rgba(205,225,255,.5)", g: "150,190,255", eye: "#9fd0ff" };
 function drawPlay() {
-  drawWater();
+  drawWater(); drawIsles();
   for (const p of pearls) { const a = Math.min(1, p.life / 1.2), b = 1 + Math.sin(t * 5 + p.x) * .08;
     if (look) { ctx.globalAlpha = a; glow(p.x, p.y, 30 * b, "190,235,255", .7); ctx.strokeStyle = "rgba(230,245,255,.8)"; ctx.lineWidth = 1; circle(p.x, p.y, 19 * b); ctx.stroke();
       LX = -.6; LY = -.8; shard(p.x, p.y, 8 * b, 11 * b, XP[0]); ctx.globalAlpha = 1; continue; }
@@ -640,9 +659,9 @@ function drawHelp() {
   btns.length = 0; drawWater(); ctx.fillStyle = "rgba(6,32,45,.8)"; ctx.fillRect(0, 0, W, H);
   MY = OY; ctx.save(); ctx.translate(0, OY);
   text("How to play", W / 2, 80, 40);
-  const lines = ["Your ruler fills on its own. Tap the lights to fill it faster.", "When it reaches a piece, drag that piece onto an open square on your half.", "Empty the other side's health bar. Stronger and healthier attackers take more of it."];
+  const lines = ["Your ruler fills on its own. Tap the lights to fill it faster.", "When it reaches a piece, drag that piece onto an open square on your half.", "Empty the other side's health bar. Stronger and healthier attackers take more of it.", "Each half has one island. Nothing lands on it, and attackers must go round."];
   lines.forEach((l, i) => text(l, W / 2, 125 + i * 28, 16, "#bfe6f2", "normal"));
-  HELP.forEach(([id, s], i) => { const y = 250 + i * 82; ctx.save(); ctx.translate(60 + OX, y); drawUnit(id, 0, 1.3, t); ctx.restore();
+  HELP.forEach(([id, s], i) => { const y = 270 + i * 80; ctx.save(); ctx.translate(60 + OX, y); drawUnit(id, 0, 1.3, t); ctx.restore();
     ctx.font = fnt("normal", 17); ctx.textAlign = "left"; ctx.fillStyle = "#fff"; ctx.fillText(s, 105 + OX, y + 6, 480); });
   button("Back", 200, 860, 200, 66, () => { mode = "menu"; }, "#33505f");
   ctx.restore(); MY = 0;
