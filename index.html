@@ -168,6 +168,7 @@ function tryPlace(side, idx, x, y) {
   const b = box(x, y); if (holds({ T, id: T.id }) && boxFull(b)) return false;      // one holder per box
   p.energy -= T.cost; spawn(T.id, side, b.x, b.y); return true;
 }
+const SHOT = 11;                // how far a shot reaches: bigger orbs land more often
 function hurt(u, d) { u.hp -= d; u.hit = .12; }
 // An attacker that runs into a wall is turned: it changes sides and heads back for the shore it came from.
 function turnCoat(u) { u.side = 1 - u.side; u.vy = -u.vy; u.crossed = false; u.bounce = .5; puff(u.x, u.y, TEAM[u.side].light, 10); sfx("clang"); }
@@ -234,7 +235,7 @@ function step(dt) {
   for (const s of shots) {
     s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt;
     for (const o of units) { if (o.side === s.side || o.hp <= 0) continue;
-      if ((o.x - s.x) ** 2 + (o.y - s.y) ** 2 < (o.r + 5) ** 2) { hurt(o, o.id === "rock" ? s.dmg / 2 : s.dmg); s.life = 0; sfx("hit"); puff(s.x, s.y, "#fff", 3); break; } }
+      if ((o.x - s.x) ** 2 + (o.y - s.y) ** 2 < (o.r + SHOT) ** 2) { hurt(o, o.id === "rock" ? s.dmg / 2 : s.dmg); s.life = 0; sfx("hit"); puff(s.x, s.y, "#fff", 3); break; } }
   }
   for (const u of units) if (u.hp <= 0 && !u.scored) { puff(u.x, u.y, TEAM[u.side].light, 8); sfx("die", u.id); }
   units = units.filter(u => u.hp > 0); shots = shots.filter(s => s.life > 0);
@@ -327,10 +328,10 @@ function drawUnit(id, side, s, time, u, ps) {   // drawn at origin, facing its d
     for (const k of [-1, 0, 1]) { ctx.beginPath(); ctx.moveTo(k * 5, 11); ctx.quadraticCurveTo(k * 5 + Math.sin(time * 10 + k) * 4, 17, k * 6, 23); ctx.stroke(); }
     ctx.fillStyle = "#2fd6c3"; ctx.beginPath(); ctx.moveTo(0, -17); ctx.bezierCurveTo(14, -5, 11, 13, 0, 13); ctx.bezierCurveTo(-11, 13, -14, -5, 0, -17); ctx.fill(); ctx.stroke();
     eye(0, -4, 6); teeth(0, 5.5, 8, 2, 4.5, true);
-  } else if (id === "crab") {                   // Orcus from above: jaws lead, an eye either side of the mouth, legs trail behind
+  } else if (id === "crab") {                   // Orcus from above: jaws lead, an eye either side of the mouth, four legs paddle at his sides
     const ch = Math.abs(Math.sin(time * 7)), dir = (u && u.vx < 0 ? -1 : 1) * (flip ? -1 : 1), g = 3 + ch * 8;
     ctx.scale(dir, 1);                          // everything swaps ends when he bounces back
-    ctx.fillStyle = "#ff8fd0"; for (const k of [-9, -3, 3, 9]) { circle(-19.5 + Math.sin(time * 12 + k) * 1.8, k, 3.2); ctx.fill(); ctx.stroke(); }
+    ctx.fillStyle = "#ff8fd0"; for (const [x, j, ph] of [[-9, -1, 0], [7, -1, 2], [-9, 1, 2], [7, 1, 0]]) { circle(x + Math.sin(time * 11 + ph) * 2.2, j * 14.5, 3.4); ctx.fill(); ctx.stroke(); }   // four legs: two above, two below
     ctx.fillStyle = "#a6e22e"; ctx.beginPath(); ctx.ellipse(0, 0, 19, 13.5, 0, 0, 7); ctx.fill(); ctx.stroke();
     ctx.save(); ctx.beginPath(); ctx.ellipse(0, 0, 18, 12.5, 0, 0, 7); ctx.clip();
     ctx.fillStyle = "#3a0d2e"; ctx.beginPath(); ctx.moveTo(2, 0); ctx.lineTo(22, -g); ctx.lineTo(22, g); ctx.closePath(); ctx.fill(); ctx.stroke();
@@ -428,10 +429,10 @@ function drawUnitX(id, side, s, time, u, ps) {
     for (const k of [-1, 0, 1]) shard(k * 5.5 + Math.sin(time * 9 + k) * 1.5, 19 + Math.abs(k) * -2 + Math.sin(time * 10 + k * 2) * 1.5, 2, 4.5, C);
     gem([[0, -19], [9, -4], [6, 11], [0, 15], [-6, 11], [-9, -4]], C, 0, -2);
     glow(0, -2, 13, C.g, .18 + beat * .2); xeye(0, -5, 4.6, C, time); xteeth(0, 4.5, 8, 2, 4.2, true);
-  } else if (id === "crab") {                   // Orcus from above: jaws lead, an eye either side of the mouth, legs trail behind
+  } else if (id === "crab") {                   // Orcus from above: jaws lead, an eye either side of the mouth, four legs paddle at his sides
     const ch = Math.abs(Math.sin(time * 7)), dir = (u && u.vx < 0 ? -1 : 1) * (flip ? -1 : 1), g = 3 + ch * 8;
     ctx.scale(dir, 1); LX *= dir;               // everything swaps ends when he bounces back
-    for (const k of [-9, -3, 3, 9]) shard(-22.5 + Math.sin(time * 12 + k) * 1.8, k, 4.6, 2.3, C);
+    for (const [x, j, ph] of [[-9, -1, 0], [7, -1, 2], [-9, 1, 2], [7, 1, 0]]) shard(x + Math.sin(time * 11 + ph) * 2.2, j * 16.5, 2.5, 4.8, C);   // four legs: two paddle above him, two below
     const hex = [[-12, -13], [12, -13], [20, 0], [12, 13], [-12, 13], [-20, 0]];
     gem(hex, C, 0, 0);
     ctx.save(); ctx.beginPath(); hex.forEach((q, i) => ctx[i ? "lineTo" : "moveTo"](q[0], q[1])); ctx.closePath(); ctx.clip();
@@ -578,8 +579,8 @@ function drawPlay() {
     drawUnit(u.id, u.side, Math.min(1, .4 + u.age * 4) * 1.2, t + u.wob, u); ctx.restore();
     if (u.hp < u.max - .05) { ctx.fillStyle = "rgba(6,32,45,.6)"; rr(u.x - 24, u.y + u.r * 1.2 + 8, 48, 6, 3); ctx.fill(); ctx.fillStyle = look ? "#a9ecff" : "#3ddc5a"; rr(u.x - 24, u.y + u.r * 1.2 + 8, 48 * Math.max(0, u.hp / u.max), 6, 3); ctx.fill(); }
   }
-  for (const s of shots) { if (look) { glow(s.x, s.y, 12, XP[s.side].g, .9); ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.moveTo(s.x, s.y - 7); ctx.lineTo(s.x + 3, s.y); ctx.lineTo(s.x, s.y + 7); ctx.lineTo(s.x - 3, s.y); ctx.fill(); continue; }
-    ctx.fillStyle = "#fff"; circle(s.x, s.y, 5); ctx.fill(); ctx.fillStyle = TEAM[s.side].main; circle(s.x, s.y, 3); ctx.fill(); }
+  for (const s of shots) { if (look) { glow(s.x, s.y, 22, XP[s.side].g, .95); ctx.fillStyle = "#fff"; circle(s.x, s.y, 7.5); ctx.fill(); ctx.fillStyle = XP[s.side].eye; circle(s.x, s.y, 4.5); ctx.fill(); ctx.fillStyle = "#fff"; circle(s.x - 2, s.y - 2, 1.8); ctx.fill(); continue; }
+    ctx.fillStyle = "#fff"; circle(s.x, s.y, 8.5); ctx.fill(); ctx.fillStyle = TEAM[s.side].main; circle(s.x, s.y, 5.5); ctx.fill(); }
   for (const f of puffs) { ctx.globalAlpha = f.life * 2; ctx.fillStyle = f.col; if (look) { ctx.beginPath(); ctx.moveTo(f.x, f.y - 5); ctx.lineTo(f.x + 3, f.y); ctx.lineTo(f.x, f.y + 5); ctx.lineTo(f.x - 3, f.y); ctx.fill(); } else { circle(f.x, f.y, 4); ctx.fill(); } } ctx.globalAlpha = 1;
   for (const d of drags.values()) if (!cardAt(d.x, d.y)) { const ok = inHalf(d.side, d.y) && P[d.side].energy >= TYPES[d.idx].cost;
     const b = box(d.x, d.y), good = ok && !(holds({ T: TYPES[d.idx], id: TYPES[d.idx].id }) && boxFull(b));
